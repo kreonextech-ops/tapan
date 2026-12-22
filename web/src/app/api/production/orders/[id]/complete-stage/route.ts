@@ -28,6 +28,9 @@ export async function POST(
     }
 
     const currentStage = order.current_stage as Stage;
+    if (body.expected_stage && body.expected_stage !== currentStage) {
+      return NextResponse.json({ error: 'Stage was already completed' }, { status: 409 });
+    }
     const product = db.products.find((p) => p.id === order.product_id);
     if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });

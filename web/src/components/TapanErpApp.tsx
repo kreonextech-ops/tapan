@@ -245,7 +245,7 @@ export default function TapanErpApp() {
       const res = await fetch(`/api/production/orders/${order.id}/complete-stage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: itemsPayload }),
+        body: JSON.stringify({ items: itemsPayload, expected_stage: order.current_stage }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed');

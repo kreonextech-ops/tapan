@@ -1,3 +1,4 @@
+Set fso = CreateObject("Scripting.FileSystemObject")
+dir = fso.GetParentFolderName(WScript.ScriptFullName)
 Set WshShell = CreateObject("WScript.Shell")
-WshShell.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-WshShell.Run """" & WshShell.CurrentDirectory & "\dist\tapan-tally-agent.exe""", 0, False
+WshShell.Run "cmd /c cd /d """ & dir & """ && dist\tapan-tally-agent.exe", 0, False
