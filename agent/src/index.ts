@@ -220,23 +220,32 @@ async function processPendingJobs() {
 }
 
 let isRunning = false;
+let consecutiveTallyFailures = 0;
 
 async function tick() {
   if (isRunning) return;
   isRunning = true;
   try {
-    const tallyOnline = await checkTallyHealth();
+    const tallyReachable = await checkTallyHealth();
+    if (tallyReachable) {
+      consecutiveTallyFailures = 0;
+    } else {
+      consecutiveTallyFailures += 1;
+    }
+
+    // Only mark Tally offline after 4 consecutive failed checks (~30s+) so normal Tally UI activity never flickers
+    const effectiveOnline = tallyReachable || consecutiveTallyFailures < 4;
 
     // Send heartbeat & get last AlterIDs from cloud
     const hbRes = await cloudClient.post<{
       syncState: { last_master_alter_id: number; last_voucher_alter_id: number };
     }>('/api/sync/heartbeat', {
-      tallyOnline,
+      tallyOnline: effectiveOnline,
       companyName: TALLY_COMPANY_NAME || undefined,
     });
 
-    if (!tallyOnline) {
-      console.log(`[Heartbeat] Tally not reachable at ${TALLY_URL}. Waiting...`);
+    if (!tallyReachable) {
+      console.log(`[Heartbeat] Tally busy/unreachable (${consecutiveTallyFailures}/4).`);
       return;
     }
 
