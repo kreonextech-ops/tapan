@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tapan Refrigeration — Cloud Production & TallyPrime Two-Way Sync</title>
+  <style>
+    @page { size: A4; margin: 16mm 16mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+      line-height: 1.5;
+      margin: 0;
+      padding: 0;
+      font-size: 11.5px;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 26px 28px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+    .hero .tag {
+      display: inline-block;
+      background: rgba(255,255,255,0.16);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .hero h1 { margin: 0 0 6px 0; font-size: 22px; font-weight: 700; }
+    .hero p { margin: 0; color: #cbd5e1; font-size: 12px; }
+    h2 {
+      font-size: 14px;
+      color: #1e3a8a;
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 4px;
+      margin: 18px 0 10px 0;
+    }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 14px; }
+    .card {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #f8fafc;
+    }
+    .card h3 { margin: 0 0 4px 0; font-size: 12px; color: #0f172a; }
+    .card p { margin: 0; color: #475569; font-size: 11px; }
+    .kpi { font-size: 20px; font-weight: 700; color: #1d4ed8; margin-bottom: 2px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11px; }
+    th, td { border: 1px solid #e2e8f0; padding: 7px 10px; text-align: left; }
+    th { background: #f1f5f9; color: #334155; font-weight: 600; }
+    .arch {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-family: Consolas, monospace;
+      font-size: 10.5px;
+      white-space: pre;
+      margin-bottom: 14px;
+    }
+    ul { margin: 6px 0 12px 18px; padding: 0; }
+    li { margin-bottom: 4px; color: #334155; }
+    .badge {
+      display: inline-block;
+      background: #dbeafe;
+      color: #1e40af;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 10px;
+    }
+    .footer {
+      margin-top: 20px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 10px;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+    }
+    .page-break { page-break-before: always; }
+  </style>
+</head>
+<body>
+
+  <div class="hero">
+    <div class="tag">Solution Architecture &amp; Capability Brief</div>
+    <h1>Tapan Refrigeration (TSM Industries LLP)</h1>
+    <p>Cloud Production Management, 3-Godown Inventory &amp; Real-Time Two-Way TallyPrime Sync</p>
+  </div>
+
+  <h2>1. Current TallyPrime Audit Findings (Company: TSM INDUSTRIES LLP - 2026-27)</h2>
+  <div class="grid-3">
+    <div class="card">
+      <div class="kpi">1,118 Items</div>
+      <h3>Catalog &amp; 5 Stock Groups</h3>
+      <p>32 Raw Materials, 73 Finished Goods, 902 Fabricated Finished Goods, 88 Trading, 23 Misc.</p>
+    </div>
+    <div class="card">
+      <div class="kpi">0 BOMs</div>
+      <h3>No Production Recipes</h3>
+      <p>31 of 32 Raw Materials sit at 0 stock (1 at -11). Stock Journals were entered manually.</p>
+    </div>
+    <div class="card">
+      <div class="kpi">1,119 Vouchers</div>
+      <h3>Active Accounting</h3>
+      <p>548 Receipts, 156 Payments, 133 Sales, 70 Purchases, 100 Journals, 16 Stock Journals.</p>
+    </div>
+  </div>
+
+  <h2>2. System Architecture (Zero Manual Commands for Staff)</h2>
+  <div class="arch">[ Employees (Chrome / Mobile) ] ──HTTPS──▶ [ Cloud Next.js App + Supabase Postgres ]
+                                                       ▲
+                                                       │ Outbound HTTPS (Every 5s, No VPN)
+                                                       ▼
+                                    [ Windows Background Service (TALLYSERVER) ]
+                                                       ▲
+                                                       │ Local XML API (localhost:9000)
+                                                       ▼
+                                    [ TallyPrime Gold (Auto-Loaded Company) ]</div>
+  <ul>
+    <li><strong>Fully Automatic on Boot:</strong> The Windows Sync Agent runs silently as a background service on <code>TALLYSERVER</code>. When the office server turns on, TallyPrime and the Sync Agent start automatically.</li>
+    <li><strong>Offline-Safe Queueing:</strong> If Tally is closed or office internet drops, employees keep working in the web app. Jobs queue safely and sync automatically when Tally reconnects.</li>
+    <li><strong>Two-Way Sync:</strong> Changes in the web app post Stock Journals into Tally; purchases, sales, and item updates entered in Tally sync back to the web app via <code>ALTERID</code> polling.</li>
+  </ul>
+
+  <h2>3. Core Production &amp; 3-Godown Workflow (Live in Demo)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Stage / Module</th>
+        <th>What Employees Do</th>
+        <th>Automatic TallyPrime &amp; Inventory Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>3-Stage BOM Master</strong></td>
+        <td>Set standard raw materials once per model (Refrigerators, Tables, Racks, Kitchen).</td>
+        <td>Auto-loads exact raw materials whenever a new production order starts.</td>
+      </tr>
+      <tr>
+        <td><strong>Stage 1: Starting</strong></td>
+        <td>Start order &amp; confirm/edit actual sheet/frame materials used.</td>
+        <td>Posts Stock Journal #1: deducts from <strong>Raw Material</strong> godown, adds 1 unit to <strong>Half Finished</strong>.</td>
+      </tr>
+      <tr>
+        <td><strong>Stage 2: Half Done</strong></td>
+        <td>Confirm/edit cooling, piping, or electrical materials used.</td>
+        <td>Posts Stock Journal #2: deducts Stage 2 materials from <strong>Raw Material</strong> godown.</td>
+      </tr>
+      <tr>
+        <td><strong>Stage 3: Finished</strong></td>
+        <td>Confirm/edit final fittings &amp; QC; click Finish.</td>
+        <td>Posts Stock Journal #3: deducts Stage 3 materials, clears <strong>Half Finished</strong> (0), adds 1 unit to <strong>Completed Product</strong>.</td>
+      </tr>
+      <tr>
+        <td><strong>Variance &amp; Traceability</strong></td>
+        <td>Edit Actual Qty if extra/less material was used + add reason.</td>
+        <td>Flags <strong>+Extra / -Less</strong> per order; click any item to see every order &amp; Tally voucher that used it.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+
+  <h2>4. Department-Wide Integration &amp; Phase 2 Capabilities</h2>
+  <p>Tally remains the accounting engine while the cloud web app becomes the employee workspace across every department:</p>
+  <div class="grid-2">
+    <div class="card">
+      <h3><span class="badge">Phase 1 (Live)</span> Production &amp; 3-Godown Sync</h3>
+      <p>3-Stage Production Floor, Flexible BOMs, Extra/Less Variance Tracking, 3-Godown Inventory, Where-Used Traceability, and Two-Way Tally Day Book Sync.</p>
+    </div>
+    <div class="card">
+      <h3><span class="badge">Phase 2</span> Sales Orders → Production</h3>
+      <p>Sales team logs customer orders with delivery dates; automatically checks Completed Product stock or triggers a new Production Order.</p>
+    </div>
+    <div class="card">
+      <h3><span class="badge">Phase 2</span> Purchase &amp; Low-Stock Alerts</h3>
+      <p>Automatic reorder alerts when Raw Materials (GP Sheet, MS Angle, Compressors) drop below minimum level, plus Purchase Voucher sync to Tally.</p>
+    </div>
+    <div class="card">
+      <h3><span class="badge">Phase 2</span> Employee Roles &amp; Audit Trail</h3>
+      <p>Separate logins for Workshop Supervisor, Storekeeper, Sales, and Owner—tracking exactly who started, edited, or approved every job.</p>
+    </div>
+  </div>
+
+  <h2>5. Go-Live Checklist for Client Site (TALLYSERVER)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Step</th>
+        <th>Action</th>
+        <th>Owner</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>Backup live Tally company data and verify 10-user Gold license seat availability on <code>TALLYSERVER</code>.</td>
+        <td>Client / IT</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>Enter real 3-Stage BOM quantities for top 15–20 Refrigerator, Table, and Rack models in <strong>Product Recipes</strong>.</td>
+        <td>Workshop Manager</td>
+      </tr>
+      <tr>
+        <td>3</td>
+        <td>Deploy Next.js app to Vercel + Supabase and install <code>tapan-tally-agent.exe</code> as a Windows Service on <code>TALLYSERVER</code>.</td>
+        <td>Developer</td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>Run a 1-week parallel pilot on a test copy before switching to live company data.</td>
+        <td>Both</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <span>Prepared for Tapan Refrigeration (TSM Industries LLP)</span>
+    <span>Cloud Next.js + Supabase + TallyPrime Gold Sync</span>
+  </div>
+
+</body>
+</html>

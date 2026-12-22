@@ -1,0 +1,221 @@
+import 'dotenv/config';
+import axios from 'axios';
+import {
+  buildExportStockItemsXml,
+  buildExportVouchersXml,
+  buildImportGodownXml,
+  buildImportStockItemXml,
+  buildImportStockJournalXml,
+  parseTallyCollection,
+  parseTallyImportResponse,
+  StockJournalPayload,
+} from './tally-xml';
+
+const CLOUD_API_URL = (process.env.CLOUD_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+const AGENT_API_KEY = process.env.AGENT_API_KEY || 'tapan-dev-secret-key';
+const TALLY_URL = (process.env.TALLY_URL || 'http://localhost:9000').replace(/\/$/, '');
+const TALLY_COMPANY_NAME = process.env.TALLY_COMPANY_NAME || '';
+const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 5000);
+
+const cloudClient = axios.create({
+  baseURL: CLOUD_API_URL,
+  timeout: 15000,
+  headers: {
+    'Content-Type': 'application/json',
+    'x-agent-key': AGENT_API_KEY,
+  },
+});
+
+async function postToTally(xml: string): Promise<string> {
+  const res = await axios.post(TALLY_URL, xml, {
+    timeout: 15000,
+    headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+    responseType: 'text',
+  });
+  return String(res.data);
+}
+
+async function checkTallyHealth(): Promise<boolean> {
+  try {
+    const res = await axios.get(TALLY_URL, { timeout: 2500 });
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+function txt(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') {
+    const obj = v as Record<string, unknown>;
+    return obj['#text'] !== undefined ? String(obj['#text']).trim() : '';
+  }
+  return String(v).trim();
+}
+
+async function syncFromTally(lastMasterAlterId: number, lastVoucherAlterId: number) {
+  // 1. Export altered Stock Items
+  const itemsXml = buildExportStockItemsXml(lastMasterAlterId, TALLY_COMPANY_NAME);
+  const itemsResp = await postToTally(itemsXml);
+  const rawItems = parseTallyCollection<Record<string, unknown>>(itemsResp, 'STOCKITEM');
+
+  const stockItems = rawItems.map((item) => ({
+    name: txt(item.NAME) || txt(item['@_NAME']),
+    tallyGuid: txt(item.GUID),
+    tallyMasterId: Number(txt(item.MASTERID) || 0),
+    tallyAlterId: Number(txt(item.ALTERID) || 0),
+    parent: txt(item.PARENT) || 'Primary',
+    unit: txt(item.BASEUNITS) || 'Nos',
+    closingBalanceText: txt(item.CLOSINGBALANCE) || '0',
+  })).filter((i) => i.name);
+
+  // 2. Export altered Vouchers
+  const vouchersXml = buildExportVouchersXml(lastVoucherAlterId, TALLY_COMPANY_NAME);
+  const vouchersResp = await postToTally(vouchersXml);
+  const rawVouchers = parseTallyCollection<Record<string, unknown>>(vouchersResp, 'VOUCHER');
+
+  const vouchers = rawVouchers.map((v) => {
+    const rawEntries = v['ALLINVENTORYENTRIES.LIST'];
+    const entriesList = rawEntries ? (Array.isArray(rawEntries) ? rawEntries : [rawEntries]) : [];
+    return {
+      tallyGuid: txt(v.GUID),
+      tallyMasterId: Number(txt(v.MASTERID) || 0),
+      tallyAlterId: Number(txt(v.ALTERID) || 0),
+      voucherType: txt(v.VOUCHERTYPENAME) || 'Journal',
+      voucherNumber: txt(v.VOUCHERNUMBER),
+      voucherDate: txt(v.DATE),
+      narration: txt(v.NARRATION),
+      entries: entriesList.map((e: Record<string, unknown>) => ({
+        stockItemName: txt(e.STOCKITEMNAME),
+        godownName: txt(e.GODOWNNAME) || 'Raw Material',
+        isDeemedPositive: txt(e.ISDEEMEDPOSITIVE) === 'Yes',
+        actualQty: txt(e.ACTUALQTY) || '0',
+      })),
+    };
+  }).filter((v) => v.tallyGuid);
+
+  if (stockItems.length > 0 || vouchers.length > 0) {
+    console.log(`[Tally -> Cloud] Syncing ${stockItems.length} stock item(s), ${vouchers.length} voucher(s) in batches...`);
+    const BATCH = 100;
+    for (let i = 0; i < Math.max(stockItems.length, 1); i += BATCH) {
+      const itemSlice = stockItems.slice(i, i + BATCH);
+      if (itemSlice.length > 0) {
+        await cloudClient.post('/api/sync/from-tally', { stockItems: itemSlice, vouchers: [] });
+      }
+    }
+    for (let i = 0; i < vouchers.length; i += BATCH) {
+      const vSlice = vouchers.slice(i, i + BATCH);
+      await cloudClient.post('/api/sync/from-tally', { stockItems: [], vouchers: vSlice });
+    }
+    console.log(`[Tally -> Cloud] Batch sync complete.`);
+  }
+}
+
+interface PendingJob {
+  id: string;
+  entity_type: 'GODOWN' | 'STOCK_ITEM' | 'STOCK_JOURNAL';
+  action: 'CREATE' | 'ALTER';
+  tally_guid: string;
+  payload: Record<string, unknown>;
+}
+
+async function processPendingJobs() {
+  const { data } = await cloudClient.get<{ jobs: PendingJob[] }>('/api/sync/pending');
+  const jobs = data?.jobs || [];
+  if (jobs.length === 0) return;
+
+  console.log(`[Cloud -> Tally] Found ${jobs.length} pending job(s)`);
+
+  for (const job of jobs) {
+    try {
+      let xml = '';
+      if (job.entity_type === 'GODOWN') {
+        xml = buildImportGodownXml(
+          job.payload as { name: string; parent?: string; tallyGuid?: string },
+          TALLY_COMPANY_NAME
+        );
+      } else if (job.entity_type === 'STOCK_ITEM') {
+        xml = buildImportStockItemXml(
+          job.payload as { name: string; unit?: string; parent?: string; tallyGuid?: string; openingBalance?: number },
+          TALLY_COMPANY_NAME
+        );
+      } else if (job.entity_type === 'STOCK_JOURNAL') {
+        xml = buildImportStockJournalXml(job.payload as unknown as StockJournalPayload, TALLY_COMPANY_NAME);
+      } else {
+        throw new Error(`Unsupported entity_type: ${job.entity_type}`);
+      }
+
+      const rawResponse = await postToTally(xml);
+      const result = parseTallyImportResponse(rawResponse);
+
+      await cloudClient.post('/api/sync/ack', {
+        jobId: job.id,
+        success: result.success,
+        errorMessage: result.errorMessage,
+        tallyResponse: rawResponse.slice(0, 2000),
+      });
+
+      if (result.success) {
+        console.log(`[Cloud -> Tally] Job ${job.id} (${job.entity_type}) synced! Created=${result.created}, Altered=${result.altered}`);
+      } else {
+        console.error(`[Cloud -> Tally] Job ${job.id} (${job.entity_type}) failed: ${result.errorMessage}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      console.error(`[Cloud -> Tally] Job ${job.id} error: ${msg}`);
+      await cloudClient.post('/api/sync/ack', {
+        jobId: job.id,
+        success: false,
+        errorMessage: msg,
+      }).catch(() => {});
+    }
+  }
+}
+
+let isRunning = false;
+
+async function tick() {
+  if (isRunning) return;
+  isRunning = true;
+  try {
+    const tallyOnline = await checkTallyHealth();
+
+    // Send heartbeat & get last AlterIDs from cloud
+    const hbRes = await cloudClient.post<{
+      syncState: { last_master_alter_id: number; last_voucher_alter_id: number };
+    }>('/api/sync/heartbeat', {
+      tallyOnline,
+      companyName: TALLY_COMPANY_NAME || undefined,
+    });
+
+    if (!tallyOnline) {
+      console.log(`[Heartbeat] Tally not reachable at ${TALLY_URL}. Waiting...`);
+      return;
+    }
+
+    const lastMasterAlterId = hbRes.data?.syncState?.last_master_alter_id || 0;
+    const lastVoucherAlterId = hbRes.data?.syncState?.last_voucher_alter_id || 0;
+
+    // 1. Pull changes from Tally -> Cloud
+    await syncFromTally(lastMasterAlterId, lastVoucherAlterId);
+
+    // 2. Push pending jobs from Cloud -> Tally
+    await processPendingJobs();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[Sync Tick Error] ${msg}`);
+  } finally {
+    isRunning = false;
+  }
+}
+
+console.log('==============================================');
+console.log('  Tapan Refrigeration - Tally Sync Agent');
+console.log(`  Cloud API : ${CLOUD_API_URL}`);
+console.log(`  Tally URL : ${TALLY_URL}`);
+console.log(`  Company   : ${TALLY_COMPANY_NAME || '(Active Company)'}`);
+console.log(`  Interval  : ${POLL_INTERVAL_MS}ms`);
+console.log('==============================================');
+
+tick();
+setInterval(tick, POLL_INTERVAL_MS);
