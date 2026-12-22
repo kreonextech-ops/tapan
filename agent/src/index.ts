@@ -55,11 +55,25 @@ function txt(v: unknown): string {
   return String(v).trim();
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function isCompanyLoaded(): Promise<boolean> {
+  try {
+    const xml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>PingCmp</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="PingCmp" ISMODIFY="No"><TYPE>Company</TYPE><FETCH>NAME</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+    const resp = await postToTally(xml);
+    if (!TALLY_COMPANY_NAME) return resp.includes('<COMPANY');
+    return resp.includes(TALLY_COMPANY_NAME);
+  } catch {
+    return false;
+  }
+}
+
 async function syncFromTally(lastMasterAlterId: number, lastVoucherAlterId: number) {
   // 1. Export altered Stock Items
   const itemsXml = buildExportStockItemsXml(lastMasterAlterId, TALLY_COMPANY_NAME);
   const itemsResp = await postToTally(itemsXml);
   const rawItems = parseTallyCollection<Record<string, unknown>>(itemsResp, 'STOCKITEM');
+  await sleep(300);
 
   const stockItems = rawItems.map((item) => ({
     name: txt(item.NAME) || txt(item['@_NAME']),
@@ -75,6 +89,7 @@ async function syncFromTally(lastMasterAlterId: number, lastVoucherAlterId: numb
   const ledgersXml = buildExportLedgersXml(lastMasterAlterId, TALLY_COMPANY_NAME);
   const ledgersResp = await postToTally(ledgersXml);
   const rawLedgers = parseTallyCollection<Record<string, unknown>>(ledgersResp, 'LEDGER');
+  await sleep(300);
 
   const ledgers = rawLedgers.map((l) => ({
     name: txt(l.NAME) || txt(l['@_NAME']),
@@ -219,6 +234,12 @@ async function tick() {
 
     if (!tallyOnline) {
       console.log(`[Heartbeat] Tally not reachable at ${TALLY_URL}. Waiting...`);
+      return;
+    }
+
+    const companyReady = await isCompanyLoaded();
+    if (!companyReady) {
+      console.log(`[Heartbeat] Tally is open, waiting for company "${TALLY_COMPANY_NAME || 'any'}" to finish loading...`);
       return;
     }
 
