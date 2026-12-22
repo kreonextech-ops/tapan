@@ -360,7 +360,7 @@ export default function TapanErpApp() {
 
   const agentSeenRecently =
     data.sync_state.agent_last_seen_at &&
-    Date.now() - new Date(data.sync_state.agent_last_seen_at).getTime() < 35000;
+    Date.now() - new Date(data.sync_state.agent_last_seen_at).getTime() < 90000;
 
   const activeOrders = data.production_orders.filter((o) => o.status === 'IN_PROGRESS');
   const completedOrders = data.production_orders.filter((o) => o.status === 'COMPLETED');

@@ -38,12 +38,15 @@ async function postToTally(xml: string): Promise<string> {
 }
 
 async function checkTallyHealth(): Promise<boolean> {
-  try {
-    const res = await axios.get(TALLY_URL, { timeout: 2500 });
-    return res.status === 200;
-  } catch {
-    return false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await axios.get(TALLY_URL, { timeout: 8000 });
+      if (res.status === 200) return true;
+    } catch {
+      if (attempt === 0) await sleep(1000);
+    }
   }
+  return false;
 }
 
 function txt(v: unknown): string {
@@ -252,9 +255,9 @@ async function tick() {
     // 2. Push pending jobs from Cloud -> Tally
     await processPendingJobs();
 
-    // 3. Reconcile deletions every 12 ticks (~60 seconds)
+    // 3. Reconcile deletions every 60 ticks (~5 minutes)
     tickCount += 1;
-    if (tickCount % 12 === 0) {
+    if (tickCount % 60 === 0) {
       await reconcileDeletions();
     }
   } catch (err) {
