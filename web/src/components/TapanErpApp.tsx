@@ -1331,7 +1331,11 @@ export default function TapanErpApp() {
                           (v.voucher_number || '').toLowerCase().includes(vchSearch.toLowerCase()) ||
                           v.voucher_type.toLowerCase().includes(vchSearch.toLowerCase())
                         )
-                        .slice(0, 250)
+                        .sort((a, b) => {
+                          if (a.origin !== b.origin) return a.origin === 'WEB_APP' ? -1 : 1;
+                          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+                        })
+                        .slice(0, vchTypeFilter === 'ALL' && !vchSearch ? 250 : 1000)
                         .map((v) => {
                           const raw = v.raw_data as {
                             entries?: Array<{ stockItemName: string; godownName: string; isDeemedPositive: boolean; actualQty: string }>;
