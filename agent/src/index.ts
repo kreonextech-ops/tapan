@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import axios from 'axios';
 import {
+  buildExportGuidsXml,
+  buildExportLedgersXml,
   buildExportStockItemsXml,
   buildExportVouchersXml,
   buildImportGodownXml,
@@ -69,7 +71,22 @@ async function syncFromTally(lastMasterAlterId: number, lastVoucherAlterId: numb
     closingBalanceText: txt(item.CLOSINGBALANCE) || '0',
   })).filter((i) => i.name);
 
-  // 2. Export altered Vouchers
+  // 2. Export altered Ledgers
+  const ledgersXml = buildExportLedgersXml(lastMasterAlterId, TALLY_COMPANY_NAME);
+  const ledgersResp = await postToTally(ledgersXml);
+  const rawLedgers = parseTallyCollection<Record<string, unknown>>(ledgersResp, 'LEDGER');
+
+  const ledgers = rawLedgers.map((l) => ({
+    name: txt(l.NAME) || txt(l['@_NAME']),
+    tallyGuid: txt(l.GUID),
+    tallyMasterId: Number(txt(l.MASTERID) || 0),
+    tallyAlterId: Number(txt(l.ALTERID) || 0),
+    parentGroup: txt(l.PARENT) || 'Primary',
+    openingBalance: Number(txt(l.OPENINGBALANCE).replace(/,/g, '') || 0) || 0,
+    closingBalance: Number(txt(l.CLOSINGBALANCE).replace(/,/g, '') || 0) || 0,
+  })).filter((l) => l.name);
+
+  // 3. Export altered Vouchers
   const vouchersXml = buildExportVouchersXml(lastVoucherAlterId, TALLY_COMPANY_NAME);
   const vouchersResp = await postToTally(vouchersXml);
   const rawVouchers = parseTallyCollection<Record<string, unknown>>(vouchersResp, 'VOUCHER');
@@ -77,6 +94,8 @@ async function syncFromTally(lastMasterAlterId: number, lastVoucherAlterId: numb
   const vouchers = rawVouchers.map((v) => {
     const rawEntries = v['ALLINVENTORYENTRIES.LIST'];
     const entriesList = rawEntries ? (Array.isArray(rawEntries) ? rawEntries : [rawEntries]) : [];
+    const party = txt(v.PARTYLEDGERNAME);
+    const narr = txt(v.NARRATION);
     return {
       tallyGuid: txt(v.GUID),
       tallyMasterId: Number(txt(v.MASTERID) || 0),
@@ -84,30 +103,40 @@ async function syncFromTally(lastMasterAlterId: number, lastVoucherAlterId: numb
       voucherType: txt(v.VOUCHERTYPENAME) || 'Journal',
       voucherNumber: txt(v.VOUCHERNUMBER),
       voucherDate: txt(v.DATE),
-      narration: txt(v.NARRATION),
+      narration: [party ? `Party: ${party}` : '', narr].filter(Boolean).join(' | ') || 'Synced from TallyPrime',
       entries: entriesList.map((e: Record<string, unknown>) => ({
         stockItemName: txt(e.STOCKITEMNAME),
-        godownName: txt(e.GODOWNNAME) || 'Raw Material',
+        godownName: txt(e.GODOWNNAME) || 'Main Location',
         isDeemedPositive: txt(e.ISDEEMEDPOSITIVE) === 'Yes',
         actualQty: txt(e.ACTUALQTY) || '0',
-      })),
+      })).filter((e) => e.stockItemName),
     };
   }).filter((v) => v.tallyGuid);
 
-  if (stockItems.length > 0 || vouchers.length > 0) {
-    console.log(`[Tally -> Cloud] Syncing ${stockItems.length} stock item(s), ${vouchers.length} voucher(s) in batches...`);
+  if (stockItems.length > 0 || ledgers.length > 0 || vouchers.length > 0) {
+    console.log(`[Tally -> Cloud] Syncing ${stockItems.length} stock item(s), ${ledgers.length} ledger(s), ${vouchers.length} voucher(s) in batches...`);
     const BATCH = 100;
-    for (let i = 0; i < Math.max(stockItems.length, 1); i += BATCH) {
-      const itemSlice = stockItems.slice(i, i + BATCH);
-      if (itemSlice.length > 0) {
-        await cloudClient.post('/api/sync/from-tally', { stockItems: itemSlice, vouchers: [] });
-      }
+    for (let i = 0; i < stockItems.length; i += BATCH) {
+      await cloudClient.post('/api/sync/from-tally', { stockItems: stockItems.slice(i, i + BATCH) });
+    }
+    for (let i = 0; i < ledgers.length; i += BATCH) {
+      await cloudClient.post('/api/sync/from-tally', { ledgers: ledgers.slice(i, i + BATCH) });
     }
     for (let i = 0; i < vouchers.length; i += BATCH) {
-      const vSlice = vouchers.slice(i, i + BATCH);
-      await cloudClient.post('/api/sync/from-tally', { stockItems: [], vouchers: vSlice });
+      await cloudClient.post('/api/sync/from-tally', { vouchers: vouchers.slice(i, i + BATCH) });
     }
     console.log(`[Tally -> Cloud] Batch sync complete.`);
+  }
+}
+
+let tickCount = 0;
+
+async function reconcileDeletions() {
+  const vRes = await postToTally(buildExportGuidsXml('Voucher', TALLY_COMPANY_NAME));
+  const vRaw = parseTallyCollection<Record<string, unknown>>(vRes, 'VOUCHER');
+  const activeVoucherGuids = vRaw.map((v) => txt(v.GUID)).filter(Boolean);
+  if (activeVoucherGuids.length > 0) {
+    await cloudClient.post('/api/sync/from-tally', { activeVoucherGuids });
   }
 }
 
@@ -201,6 +230,12 @@ async function tick() {
 
     // 2. Push pending jobs from Cloud -> Tally
     await processPendingJobs();
+
+    // 3. Reconcile deletions every 12 ticks (~60 seconds)
+    tickCount += 1;
+    if (tickCount % 12 === 0) {
+      await reconcileDeletions();
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[Sync Tick Error] ${msg}`);

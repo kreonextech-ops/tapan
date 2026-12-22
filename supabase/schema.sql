@@ -135,6 +135,19 @@ insert into godowns (id, name, role, tally_guid, tally_alter_id) values
   ('gd-done', 'Completed Product', 'COMPLETED_PRODUCT', 'tsm-gd-done', 3)
 on conflict (id) do nothing;
 
+-- 10. Tally Ledgers Mirror (Customers, Suppliers, Bank, Cash, Sales/Purchase)
+create table if not exists ledgers (
+  id text primary key,
+  name text not null unique,
+  parent_group text not null,
+  opening_balance numeric(14,2) not null default 0,
+  closing_balance numeric(14,2) not null default 0,
+  tally_guid text unique,
+  tally_master_id bigint,
+  tally_alter_id bigint default 0,
+  updated_at timestamptz default now()
+);
+
 -- Grant full access to service_role (required for sb_secret_ API keys)
 grant usage on schema public to service_role, anon, authenticated;
 grant all privileges on all tables in schema public to service_role;

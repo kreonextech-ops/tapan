@@ -61,6 +61,68 @@ export function buildExportStockItemsXml(lastAlterId: number, companyName?: stri
 }
 
 /**
+ * Exports Ledgers with AlterID > lastAlterId using a TDL Collection filter.
+ */
+export function buildExportLedgersXml(lastAlterId: number, companyName?: string): string {
+  return `<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>TapanLedgersExport</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        ${companyTag(companyName)}
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="TapanLedgersExport" ISMODIFY="No">
+            <TYPE>Ledger</TYPE>
+            <FETCH>NAME, GUID, MASTERID, ALTERID, PARENT, OPENINGBALANCE, CLOSINGBALANCE</FETCH>
+            <FILTER>TapanLedgerAlterFilter</FILTER>
+          </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="TapanLedgerAlterFilter">$AlterID &gt; ${Number(lastAlterId) || 0}</SYSTEM>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>`;
+}
+
+/**
+ * Exports lightweight GUIDs for deletion reconciliation.
+ */
+export function buildExportGuidsXml(type: 'Voucher' | 'StockItem', companyName?: string): string {
+  return `<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>TapanGuids_${type}</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        ${companyTag(companyName)}
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="TapanGuids_${type}" ISMODIFY="No">
+            <TYPE>${type}</TYPE>
+            <FETCH>GUID</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>`;
+}
+
+/**
  * Exports Vouchers with AlterID > lastAlterId using a TDL Collection filter.
  */
 export function buildExportVouchersXml(lastAlterId: number, companyName?: string): string {

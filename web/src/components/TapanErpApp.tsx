@@ -104,10 +104,12 @@ export default function TapanErpApp() {
   const [bomQty, setBomQty] = useState<string>('1');
   const [bomNotes, setBomNotes] = useState<string>('');
 
-  // Day Book
+  // Day Book & Ledgers
+  const [syncSubTab, setSyncSubTab] = useState<'daybook' | 'ledgers'>('daybook');
   const [vchTypeFilter, setVchTypeFilter] = useState<string>('ALL');
   const [vchSearch, setVchSearch] = useState<string>('');
   const [expandedVoucherId, setExpandedVoucherId] = useState<string | null>(null);
+  const [ledgerSearch, setLedgerSearch] = useState<string>('');
 
   const notify = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -1067,32 +1069,98 @@ export default function TapanErpApp() {
 
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold text-slate-900">
-                    Tally Day Book ({data.tally_vouchers.length})
-                  </h2>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setSyncSubTab('daybook')}
+                      className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
+                        syncSubTab === 'daybook' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      Tally Day Book ({data.tally_vouchers.length})
+                    </button>
+                    <button
+                      onClick={() => setSyncSubTab('ledgers')}
+                      className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
+                        syncSubTab === 'ledgers' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      Ledgers ({data.ledgers?.length || 0})
+                    </button>
+                  </div>
+
+                  {syncSubTab === 'daybook' ? (
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        placeholder="Search party, voucher #, narration..."
+                        value={vchSearch}
+                        onChange={(e) => setVchSearch(e.target.value)}
+                        className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                      />
+                      <select
+                        value={vchTypeFilter}
+                        onChange={(e) => setVchTypeFilter(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+                      >
+                        <option value="ALL">All Types ({data.tally_vouchers.length})</option>
+                        {Array.from(new Set(data.tally_vouchers.map((v) => v.voucher_type))).sort().map((vt) => (
+                          <option key={vt} value={vt}>
+                            {vt} ({data.tally_vouchers.filter((v) => v.voucher_type === vt).length})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
                     <input
                       type="text"
-                      placeholder="Search party, voucher #, narration..."
-                      value={vchSearch}
-                      onChange={(e) => setVchSearch(e.target.value)}
+                      placeholder="Search ledger name or group..."
+                      value={ledgerSearch}
+                      onChange={(e) => setLedgerSearch(e.target.value)}
                       className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
                     />
-                    <select
-                      value={vchTypeFilter}
-                      onChange={(e) => setVchTypeFilter(e.target.value)}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
-                    >
-                      <option value="ALL">All Types ({data.tally_vouchers.length})</option>
-                      {Array.from(new Set(data.tally_vouchers.map((v) => v.voucher_type))).sort().map((vt) => (
-                        <option key={vt} value={vt}>
-                          {vt} ({data.tally_vouchers.filter((v) => v.voucher_type === vt).length})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  )}
                 </div>
 
+                {syncSubTab === 'ledgers' && (
+                  <div className="max-h-[540px] overflow-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-slate-50 font-semibold text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2.5">Ledger Name</th>
+                          <th className="px-3 py-2.5">Under Group</th>
+                          <th className="px-3 py-2.5 text-right">Opening Bal</th>
+                          <th className="px-3 py-2.5 text-right">Closing Bal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(data.ledgers || [])
+                          .filter((l) =>
+                            !ledgerSearch ||
+                            l.name.toLowerCase().includes(ledgerSearch.toLowerCase()) ||
+                            l.parent_group.toLowerCase().includes(ledgerSearch.toLowerCase())
+                          )
+                          .slice(0, 300)
+                          .map((l) => (
+                            <tr key={l.id} className="hover:bg-slate-50">
+                              <td className="px-3 py-2 font-medium text-slate-900">{l.name}</td>
+                              <td className="px-3 py-2 text-slate-500">{l.parent_group}</td>
+                              <td className="px-3 py-2 text-right font-mono text-slate-600">{l.opening_balance}</td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900">{l.closing_balance}</td>
+                            </tr>
+                          ))}
+                        {(data.ledgers || []).length === 0 && (
+                          <tr>
+                            <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
+                              No ledgers synced yet. Run the `ledgers` SQL in Supabase and the agent will sync all 423 Tally ledgers automatically.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {syncSubTab === 'daybook' && (
                 <div className="max-h-[540px] overflow-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-slate-50 font-semibold text-slate-500">
@@ -1209,6 +1277,7 @@ export default function TapanErpApp() {
                     </tbody>
                   </table>
                 </div>
+                )}
               </div>
             </div>
           )}

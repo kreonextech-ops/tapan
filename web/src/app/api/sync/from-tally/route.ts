@@ -30,7 +30,9 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const stockItems = Array.isArray(body.stockItems) ? body.stockItems : [];
+    const ledgers = Array.isArray(body.ledgers) ? body.ledgers : [];
     const vouchers = Array.isArray(body.vouchers) ? body.vouchers : [];
+    const activeVoucherGuids: string[] | null = Array.isArray(body.activeVoucherGuids) ? body.activeVoucherGuids : null;
 
     const db = await readDb();
     const now = new Date().toISOString();
@@ -110,6 +112,36 @@ export async function POST(req: Request) {
       }
     }
 
+    // 1b. Upsert Ledgers from Tally
+    if (!db.ledgers) db.ledgers = [];
+    for (const l of ledgers) {
+      const alterId = Number(l.tallyAlterId || 0);
+      if (alterId > maxMasterAlterId) maxMasterAlterId = alterId;
+
+      const existing = db.ledgers.find(
+        (x) => (l.tallyGuid && x.tally_guid === l.tallyGuid) || x.name.toLowerCase() === String(l.name).toLowerCase()
+      );
+      if (existing) {
+        existing.parent_group = l.parentGroup || existing.parent_group;
+        existing.opening_balance = Number(l.openingBalance ?? existing.opening_balance);
+        existing.closing_balance = Number(l.closingBalance ?? existing.closing_balance);
+        existing.tally_alter_id = alterId;
+        existing.updated_at = now;
+      } else {
+        db.ledgers.push({
+          id: `led-${crypto.createHash('md5').update(String(l.name)).digest('hex').slice(0, 10)}`,
+          name: l.name,
+          parent_group: l.parentGroup || 'Primary',
+          opening_balance: Number(l.openingBalance || 0),
+          closing_balance: Number(l.closingBalance || 0),
+          tally_guid: l.tallyGuid || null,
+          tally_master_id: l.tallyMasterId || null,
+          tally_alter_id: alterId,
+          updated_at: now,
+        });
+      }
+    }
+
     // 2. Upsert Vouchers from Tally (with loop prevention via GUID check)
     for (const v of vouchers) {
       const alterId = Number(v.tallyAlterId || 0);
@@ -133,9 +165,17 @@ export async function POST(req: Request) {
         narration: v.narration || 'Synced from TallyPrime',
         origin: 'TALLY',
         payload_hash: crypto.createHash('sha256').update(String(v.tallyGuid)).digest('hex').slice(0, 16),
-        raw_data: v,
+        raw_data: v.entries?.length ? { entries: v.entries } : null,
         created_at: now,
       });
+    }
+
+    // 3. Reconcile Tally-originated vouchers deleted in Tally
+    if (activeVoucherGuids && activeVoucherGuids.length > 0) {
+      const activeSet = new Set(activeVoucherGuids);
+      db.tally_vouchers = db.tally_vouchers.filter(
+        (tv) => tv.origin === 'WEB_APP' || activeSet.has(tv.tally_guid)
+      );
     }
 
     db.sync_state.last_master_alter_id = maxMasterAlterId;
@@ -145,6 +185,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       syncedItems: stockItems.length,
+      syncedLedgers: ledgers.length,
       syncedVouchers: vouchers.length,
       syncState: db.sync_state,
     });

@@ -115,6 +115,18 @@ export interface SyncState {
   educational_date: string;
 }
 
+export interface Ledger {
+  id: string;
+  name: string;
+  parent_group: string;
+  opening_balance: number;
+  closing_balance: number;
+  tally_guid: string | null;
+  tally_master_id: number | null;
+  tally_alter_id: number;
+  updated_at: string;
+}
+
 export interface DatabaseState {
   godowns: Godown[];
   stock_items: StockItem[];
@@ -125,4 +137,5 @@ export interface DatabaseState {
   tally_vouchers: TallyVoucher[];
   sync_queue: SyncQueueJob[];
   sync_state: SyncState;
+  ledgers?: Ledger[];
 }

@@ -68,6 +68,7 @@ export async function readDb(): Promise<DatabaseState> {
     production_consumptions,
     tally_vouchers,
     sync_queue,
+    ledgers,
     { data: sync_state_rows },
   ] = await Promise.all([
     fetchAllRows<DatabaseState['godowns'][number]>(sb, 'godowns'),
@@ -78,6 +79,7 @@ export async function readDb(): Promise<DatabaseState> {
     fetchAllRows<DatabaseState['production_consumptions'][number]>(sb, 'production_consumptions'),
     fetchAllRows<DatabaseState['tally_vouchers'][number]>(sb, 'tally_vouchers', 'voucher_date', false),
     fetchAllRows<DatabaseState['sync_queue'][number]>(sb, 'sync_queue', 'created_at', false),
+    fetchAllRows<NonNullable<DatabaseState['ledgers']>[number]>(sb, 'ledgers', 'name', true),
     sb.from('sync_state').select('*').eq('id', 'default'),
   ]);
 
@@ -91,6 +93,7 @@ export async function readDb(): Promise<DatabaseState> {
     production_consumptions,
     tally_vouchers,
     sync_queue,
+    ledgers,
     sync_state: (sync_state_rows?.[0] as DatabaseState['sync_state']) || seed.sync_state,
   };
 }
@@ -118,6 +121,7 @@ export async function writeDb(state: DatabaseState): Promise<void> {
   }
   if (state.tally_vouchers.length) await sb.from('tally_vouchers').upsert(state.tally_vouchers, { onConflict: 'id' });
   if (state.sync_queue.length) await sb.from('sync_queue').upsert(state.sync_queue, { onConflict: 'id' });
+  if (state.ledgers?.length) await sb.from('ledgers').upsert(state.ledgers, { onConflict: 'id' });
   await sb.from('sync_state').upsert(state.sync_state, { onConflict: 'id' });
 }
 
