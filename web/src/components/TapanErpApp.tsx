@@ -105,6 +105,8 @@ export default function TapanErpApp() {
   const [bomStockItemId, setBomStockItemId] = useState<string>('');
   const [bomQty, setBomQty] = useState<string>('1');
   const [bomNotes, setBomNotes] = useState<string>('');
+  const [selectedProductBoms, setSelectedProductBoms] = useState<DashboardPayload['bom_items']>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Day Book & Ledgers
   const [syncSubTab, setSyncSubTab] = useState<'daybook' | 'ledgers'>('daybook');
@@ -121,11 +123,12 @@ export default function TapanErpApp() {
   const fetchDashboard = useCallback(async () => {
     try {
       const res = await fetch('/api/dashboard', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Failed to load');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as DashboardPayload;
       setData(json);
+      setLoadError(null);
     } catch (e) {
-      console.error(e);
+      setLoadError(e instanceof Error ? e.message : 'Failed to load');
     } finally {
       setLoading(false);
     }
@@ -133,9 +136,28 @@ export default function TapanErpApp() {
 
   useEffect(() => {
     fetchDashboard();
-    const timer = setInterval(fetchDashboard, 6000);
+    const timer = setInterval(fetchDashboard, 15000);
     return () => clearInterval(timer);
   }, [fetchDashboard]);
+
+  const fetchSelectedBom = useCallback(async (productId: string) => {
+    if (!productId) return;
+    try {
+      const res = await fetch(`/api/bom?product_id=${encodeURIComponent(productId)}`, { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        setSelectedProductBoms(json.bom_items || []);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'bom' && bomProductId) {
+      fetchSelectedBom(bomProductId);
+    }
+  }, [tab, bomProductId, fetchSelectedBom]);
 
   const stockMap = useMemo(() => {
     const m = new Map<string, DashboardPayload['stock_items'][number]>();
@@ -305,7 +327,7 @@ export default function TapanErpApp() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed');
       setBomNotes('');
-      await fetchDashboard();
+      await fetchSelectedBom(bomProductId);
       notify('ok', 'Recipe line saved!');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to save BOM');
@@ -350,9 +372,19 @@ export default function TapanErpApp() {
   if (loading || !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="flex items-center gap-3 text-slate-600">
-          <RefreshCw className="h-5 w-5 animate-spin text-blue-600" />
-          <span className="text-sm font-medium">Connecting to Tapan Refrigeration ERP...</span>
+        <div className="flex flex-col items-center gap-3 text-slate-600">
+          <div className="flex items-center gap-3">
+            <RefreshCw className="h-5 w-5 animate-spin text-blue-600" />
+            <span className="text-sm font-medium">Connecting to Tapan Refrigeration ERP...</span>
+          </div>
+          {loadError && (
+            <button
+              onClick={fetchDashboard}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Retry ({loadError})
+            </button>
+          )}
         </div>
       </div>
     );
@@ -1081,9 +1113,7 @@ export default function TapanErpApp() {
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 {(['STARTING', 'HALF_FINISHED', 'FINISHED'] as Stage[]).map((stage) => {
-                  const items = data.bom_items.filter(
-                    (b) => b.product_id === bomProductId && b.stage === stage
-                  );
+                  const items = selectedProductBoms.filter((b) => b.stage === stage);
                   return (
                     <div key={stage} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                       <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">

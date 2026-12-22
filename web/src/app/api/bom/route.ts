@@ -1,6 +1,36 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
-import { readDb, writeDb } from '@/lib/db';
+import { createClient } from '@supabase/supabase-js';
+import { isSupabaseEnabled, readDb, writeDb } from '@/lib/db';
+
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const productId = searchParams.get('product_id');
+    if (!productId) {
+      return NextResponse.json({ bom_items: [] });
+    }
+    if (isSupabaseEnabled()) {
+      const sb = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!,
+        { auth: { persistSession: false } }
+      );
+      const { data, error } = await sb.from('bom_items').select('*').eq('product_id', productId);
+      if (error) throw error;
+      return NextResponse.json({ bom_items: data || [] });
+    }
+    const db = await readDb();
+    return NextResponse.json({
+      bom_items: db.bom_items.filter((b) => b.product_id === productId),
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to load BOM' },
+      { status: 500 }
+    );
+  }
+}
 
 export async function POST(req: Request) {
   try {

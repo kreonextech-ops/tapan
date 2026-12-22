@@ -53,6 +53,49 @@ async function fetchAllRows<T>(
   return all;
 }
 
+export async function readDashboardDb(): Promise<DatabaseState> {
+  if (!isSupabaseEnabled()) {
+    return ensureLocalDb();
+  }
+
+  const sb = getSupabase();
+  const [
+    { data: godowns },
+    stock_items,
+    { data: products },
+    { data: production_orders },
+    { data: production_consumptions },
+    { data: tally_vouchers },
+    { data: sync_queue },
+    { data: ledgers },
+    { data: sync_state_rows },
+  ] = await Promise.all([
+    sb.from('godowns').select('*'),
+    fetchAllRows<DatabaseState['stock_items'][number]>(sb, 'stock_items', 'name', true),
+    sb.from('products').select('*').order('name').range(0, 999),
+    sb.from('production_orders').select('*').order('created_at', { ascending: false }).range(0, 199),
+    sb.from('production_consumptions').select('*').range(0, 999),
+    sb.from('tally_vouchers').select('*').order('created_at', { ascending: false }).range(0, 249),
+    sb.from('sync_queue').select('*').order('created_at', { ascending: false }).range(0, 49),
+    sb.from('ledgers').select('*').order('name').range(0, 499),
+    sb.from('sync_state').select('*').eq('id', 'default'),
+  ]);
+
+  const seed = createSeedData();
+  return {
+    godowns: (godowns as DatabaseState['godowns']) || seed.godowns,
+    stock_items,
+    products: (products as DatabaseState['products']) || [],
+    bom_items: [],
+    production_orders: (production_orders as DatabaseState['production_orders']) || [],
+    production_consumptions: (production_consumptions as DatabaseState['production_consumptions']) || [],
+    tally_vouchers: (tally_vouchers as DatabaseState['tally_vouchers']) || [],
+    sync_queue: (sync_queue as DatabaseState['sync_queue']) || [],
+    ledgers: (ledgers as DatabaseState['ledgers']) || [],
+    sync_state: (sync_state_rows?.[0] as DatabaseState['sync_state']) || seed.sync_state,
+  };
+}
+
 export async function readDb(): Promise<DatabaseState> {
   if (!isSupabaseEnabled()) {
     return ensureLocalDb();

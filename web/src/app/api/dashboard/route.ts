@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-import { isSupabaseEnabled, readDb } from '@/lib/db';
+import { isSupabaseEnabled, readDashboardDb } from '@/lib/db';
 
 export async function GET() {
   try {
-    const db = await readDb();
+    const db = await readDashboardDb();
     return NextResponse.json({
       ...db,
       supabaseEnabled: isSupabaseEnabled(),
